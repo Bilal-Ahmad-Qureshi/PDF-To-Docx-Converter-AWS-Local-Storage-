@@ -22,7 +22,11 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCcw,
-  LayoutGrid
+  LayoutGrid,
+  Maximize2,
+  Minimize2,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
@@ -34,13 +38,16 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
   const [selectedUpload, setSelectedUpload] = useState(null);
   const [activeFile, setActiveFile] = useState(null);
 
+  // Layout & Collapsible Sidebar
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
   // PDF Viewer & Navigation
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [pdfDoc, setPdfDoc] = useState(null);
   const [zoomScale, setZoomScale] = useState(1.0);
   const [thumbnails, setThumbnails] = useState([]);
-  const [showThumbnails, setShowThumbnails] = useState(true);
+  const [showThumbnails, setShowThumbnails] = useState(false);
 
   // Per-page JSON vector annotations store
   const [pageVectorStore, setPageVectorStore] = useState({});
@@ -53,6 +60,7 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
   const [drawColor, setDrawColor] = useState('#ef4444');
   const [lineWidth, setLineWidth] = useState(3);
 
+  const viewerContainerRef = useRef(null);
   const pdfCanvasRef = useRef(null);
   const fabricCanvasContainerRef = useRef(null);
   const fabricCanvasRef = useRef(null);
@@ -106,12 +114,23 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
     }
   }, [activeFile]);
 
-  // Render page when PDF doc, page number, or zoom changes
+  // Re-render PDF when Doc, Page, or Zoom changes
   useEffect(() => {
     if (pdfDoc) {
       renderPage(currentPage);
     }
   }, [pdfDoc, currentPage, zoomScale]);
+
+  // Auto-fit check on window resize
+  useEffect(() => {
+    const handleResize = () => {
+      if (pdfDoc && activeFile) {
+        renderPage(currentPageRef.current);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [pdfDoc, activeFile]);
 
   // Initialize Fabric Canvas once
   useEffect(() => {
@@ -137,7 +156,7 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
     };
   }, [activeFile]);
 
-  // Update drawing brush when tool or styles change
+  // Drawing tool configuration
   useEffect(() => {
     const fc = fabricCanvasRef.current;
     if (!fc) return;
@@ -200,6 +219,15 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
     }
   };
 
+  const fitToWidth = async () => {
+    if (!pdfDoc || !viewerContainerRef.current) return;
+    const page = await pdfDoc.getPage(currentPage);
+    const unscaledViewport = page.getViewport({ scale: 1.0 });
+    const availableWidth = viewerContainerRef.current.clientWidth - (showThumbnails ? 160 : 64);
+    const computedScale = Math.max(0.4, Number((availableWidth / unscaledViewport.width).toFixed(2)));
+    setZoomScale(computedScale);
+  };
+
   const loadPdfDocument = async (url) => {
     try {
       const loadingTask = pdfjsLib.getDocument(url);
@@ -207,6 +235,16 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
       setPdfDoc(doc);
       setNumPages(doc.numPages);
       setCurrentPage(1);
+
+      // Auto-fit first page to available width
+      const firstPage = await doc.getPage(1);
+      const unscaledViewport = firstPage.getViewport({ scale: 1.0 });
+      const availableWidth = viewerContainerRef.current 
+        ? viewerContainerRef.current.clientWidth - 80 
+        : 750;
+      
+      const optimalScale = Math.min(1.2, Math.max(0.5, Number((availableWidth / unscaledViewport.width).toFixed(2))));
+      setZoomScale(optimalScale);
 
       generateThumbnails(doc);
     } catch (err) {
@@ -216,7 +254,7 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
 
   const generateThumbnails = async (doc) => {
     const thumbs = [];
-    for (let i = 1; i <= Math.min(doc.numPages, 10); i++) {
+    for (let i = 1; i <= Math.min(doc.numPages, 15); i++) {
       const page = await doc.getPage(i);
       const viewport = page.getViewport({ scale: 0.2 });
       const canvas = document.createElement('canvas');
@@ -356,14 +394,12 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
   const handleSaveAnnotatedPDF = async () => {
     if (!fabricCanvasRef.current || !activeFile || !pdfDoc) return;
 
-    // 1. Commit current active page state
     const currentPgIdx = currentPage - 1;
     const currentJson = fabricCanvasRef.current.toJSON();
     const updatedStore = { ...pageVectorStoreRef.current, [currentPgIdx]: currentJson };
     setPageVectorStore(updatedStore);
     pageVectorStoreRef.current = updatedStore;
 
-    // 2. Generate crisp unscaled base page overlays (Scale 1.0)
     const overlaysPNG = {};
 
     for (const [pageIdxStr, json] of Object.entries(updatedStore)) {
@@ -458,7 +494,7 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-950">
+    <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100 antialiased">
       <Navbar
         userEmail={userEmail}
         onLogout={onLogout}
@@ -480,143 +516,163 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
         onCancel={cancelDeleteFile}
       />
 
-      <div className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="flex-1 w-full max-w-[1700px] mx-auto p-3 sm:p-4 lg:p-6 flex flex-col lg:flex-row gap-6">
 
-        {/* Left Side: Upload & Library */}
-        <div className="lg:col-span-4 space-y-6">
-
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 backdrop-blur-md">
-            <h2 className="text-base font-semibold text-white mb-4 flex items-center space-x-2">
-              <Upload className="w-5 h-5 text-blue-500" />
-              <span>Upload PDF Document</span>
-            </h2>
-            <div className="space-y-4">
-              <input
-                type="file"
-                accept="application/pdf"
-                onChange={(e) => setSelectedUpload(e.target.files[0])}
-                className="w-full text-xs text-slate-400 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700 cursor-pointer"
-              />
-              <button
-                onClick={handleUpload}
-                className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center space-x-2"
-              >
-                <span>Upload PDF</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 backdrop-blur-md">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-semibold text-white flex items-center space-x-2">
-                <File className="w-5 h-5 text-blue-500" />
-                <span>Your Library</span>
-              </h2>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">
-                {userFiles.length} {userFiles.length === 1 ? 'file' : 'files'}
-              </span>
-            </div>
-
-            {userFiles.length === 0 ? (
-              <p className="text-xs text-slate-500 italic">No files uploaded yet.</p>
-            ) : (
-              <div className="space-y-2 max-h-[350px] overflow-y-auto pr-1">
-                {userFiles.map((file) => {
-                  const isOutput = file.fileName?.startsWith('outputs/');
-                  return (
-                    <div
-                      key={file.id}
-                      className={`p-3 rounded-xl border transition-all flex items-center justify-between ${
-                        activeFile?.id === file.id
-                          ? 'bg-blue-600/10 border-blue-500/40 text-blue-300'
-                          : 'bg-slate-950/40 border-slate-800/80 text-slate-400 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="truncate mr-2 flex-1">
-                        <p className="text-xs font-semibold text-slate-200 truncate">{file.originalName}</p>
-                        <div className="flex items-center space-x-2 mt-1">
-                          <span
-                            className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${
-                              isOutput
-                                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                                : 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
-                            }`}
-                          >
-                            {isOutput ? '📁 outputs' : '📁 inputs'}
-                          </span>
-                          <span className="text-[10px] text-slate-500 uppercase font-mono">{file.storageType}</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center space-x-1 shrink-0">
-                        <button
-                          onClick={() => setActiveFile(file)}
-                          className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium transition-colors"
-                        >
-                          Edit
-                        </button>
-                        <a href={file.url} target="_blank" rel="noreferrer" className="p-1.5 text-slate-400 hover:text-white">
-                          <Download className="w-4 h-4" />
-                        </a>
-                        <button
-                          onClick={() => requestDeleteFile(file)}
-                          className="p-1.5 text-slate-400 hover:text-red-400"
-                          title="Delete file"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+        {/* Left Sidebar: Upload & Library (Collapsible) */}
+        <div className={`${sidebarOpen ? 'w-full lg:w-80' : 'w-full lg:w-16'} transition-all duration-300 flex flex-col space-y-4 shrink-0`}>
+          
+          <div className="flex items-center justify-between bg-slate-900/80 border border-slate-800 rounded-2xl p-3">
+            <button
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+              className="p-2 hover:bg-slate-800 rounded-xl text-slate-300 transition-colors flex items-center space-x-2 w-full justify-between"
+              title={sidebarOpen ? 'Collapse Sidebar' : 'Expand Sidebar'}
+            >
+              <div className="flex items-center space-x-2">
+                {sidebarOpen ? <PanelLeftClose className="w-5 h-5 text-blue-400" /> : <PanelLeftOpen className="w-5 h-5 text-blue-400" />}
+                {sidebarOpen && <span className="text-xs font-bold uppercase tracking-wider text-slate-300">Workspace Menu</span>}
               </div>
-            )}
+            </button>
           </div>
+
+          {sidebarOpen && (
+            <>
+              {/* Upload Card */}
+              <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 backdrop-blur-md space-y-4">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center space-x-2">
+                  <Upload className="w-4 h-4 text-blue-500" />
+                  <span>Upload Document</span>
+                </h2>
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  onChange={(e) => setSelectedUpload(e.target.files[0])}
+                  className="w-full text-xs text-slate-400 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700 cursor-pointer"
+                />
+                <button
+                  onClick={handleUpload}
+                  className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center space-x-2"
+                >
+                  <span>Upload PDF</span>
+                </button>
+              </div>
+
+              {/* Document Library Card */}
+              <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5 backdrop-blur-md flex-1 flex flex-col min-h-[300px]">
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center space-x-2">
+                    <File className="w-4 h-4 text-blue-500" />
+                    <span>Your Library</span>
+                  </h2>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">
+                    {userFiles.length}
+                  </span>
+                </div>
+
+                {userFiles.length === 0 ? (
+                  <p className="text-xs text-slate-500 italic py-6 text-center">No files uploaded yet.</p>
+                ) : (
+                  <div className="space-y-2 max-h-[450px] overflow-y-auto pr-1">
+                    {userFiles.map((file) => {
+                      const isOutput = file.fileName?.startsWith('outputs/');
+                      return (
+                        <div
+                          key={file.id}
+                          className={`p-3 rounded-xl border transition-all flex items-center justify-between ${
+                            activeFile?.id === file.id
+                              ? 'bg-blue-600/15 border-blue-500/50 text-blue-300 shadow-md shadow-blue-600/10'
+                              : 'bg-slate-950/40 border-slate-800/80 text-slate-400 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="truncate mr-2 flex-1">
+                            <p className="text-xs font-semibold text-slate-200 truncate">{file.originalName}</p>
+                            <div className="flex items-center space-x-2 mt-1">
+                              <span
+                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${
+                                  isOutput
+                                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                                    : 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
+                                }`}
+                              >
+                                {isOutput ? '📁 outputs' : '📁 inputs'}
+                              </span>
+                              <span className="text-[10px] text-slate-500 uppercase font-mono">{file.storageType}</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center space-x-1 shrink-0">
+                            <button
+                              onClick={() => setActiveFile(file)}
+                              className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium transition-colors"
+                            >
+                              Edit
+                            </button>
+                            <a href={file.url} target="_blank" rel="noreferrer" className="p-1.5 text-slate-400 hover:text-white">
+                              <Download className="w-3.5 h-3.5" />
+                            </a>
+                            <button
+                              onClick={() => requestDeleteFile(file)}
+                              className="p-1.5 text-slate-400 hover:text-red-400"
+                              title="Delete file"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Right Side: PDF Editor */}
-        <div className="lg:col-span-8 space-y-6">
+        {/* Right Area: PDF Studio & Workspace */}
+        <div className="flex-1 flex flex-col space-y-4 min-w-0" ref={viewerContainerRef}>
           {activeFile ? (
-            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-6 backdrop-blur-md space-y-6">
+            <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 sm:p-5 backdrop-blur-md flex flex-col space-y-4">
 
-              {/* Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-950/80 rounded-xl border border-slate-800">
+              {/* Studio Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 bg-slate-950/90 rounded-xl border border-slate-800">
+                {/* Tools */}
                 <div className="flex items-center space-x-1">
                   <button
                     onClick={() => setTool('select')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                      tool === 'select' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                      tool === 'select' ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
                     }`}
                   >
                     Select
                   </button>
                   <button
                     onClick={() => setTool('pen')}
-                    className={`p-2 rounded-lg text-xs font-medium flex items-center space-x-1 ${
-                      tool === 'pen' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                    className={`p-2 rounded-lg text-xs font-medium transition-all ${
+                      tool === 'pen' ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
                     }`}
+                    title="Pen Draw"
                   >
                     <PenTool className="w-4 h-4" />
                   </button>
-                  <button onClick={addLine} className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg">
+                  <button onClick={addLine} className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg" title="Line">
                     <Minus className="w-4 h-4" />
                   </button>
-                  <button onClick={addRectangle} className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg">
+                  <button onClick={addRectangle} className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg" title="Rectangle">
                     <Square className="w-4 h-4" />
                   </button>
-                  <button onClick={addText} className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg">
+                  <button onClick={addText} className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg" title="Add Text">
                     <Type className="w-4 h-4" />
                   </button>
-                  <button onClick={deleteSelectedObject} className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-lg">
+                  <button onClick={deleteSelectedObject} className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-lg" title="Erase Selected">
                     <Eraser className="w-4 h-4" />
                   </button>
                 </div>
 
+                {/* Scaling & Adjustments */}
                 <div className="flex items-center space-x-3">
                   <div className="flex items-center space-x-1 border-r border-slate-800 pr-3">
                     <button 
-                      onClick={() => setZoomScale((z) => Math.max(0.4, Number((z - 0.1).toFixed(1))))} 
+                      onClick={() => setZoomScale((z) => Math.max(0.3, Number((z - 0.1).toFixed(1))))} 
                       className="p-1.5 text-slate-400 hover:text-white"
-                      title="Zoom Out (10%)"
+                      title="Zoom Out"
                     >
                       <ZoomOut className="w-4 h-4" />
                     </button>
@@ -626,14 +682,22 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
                     <button 
                       onClick={() => setZoomScale((z) => Math.min(2.5, Number((z + 0.1).toFixed(1))))} 
                       className="p-1.5 text-slate-400 hover:text-white"
-                      title="Zoom In (10%)"
+                      title="Zoom In"
                     >
                       <ZoomIn className="w-4 h-4" />
                     </button>
                     <button 
+                      onClick={fitToWidth} 
+                      className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 font-medium rounded-lg flex items-center space-x-1"
+                      title="Fit Page to Screen Width"
+                    >
+                      <Maximize2 className="w-3 h-3 text-blue-400" />
+                      <span>Fit Width</span>
+                    </button>
+                    <button 
                       onClick={() => setZoomScale(1.0)} 
                       className="p-1.5 text-slate-400 hover:text-white"
-                      title="Reset Zoom (100%)"
+                      title="Reset 100%"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                     </button>
@@ -663,9 +727,11 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
               <div className="flex items-center justify-between text-xs text-slate-400">
                 <button
                   onClick={() => setShowThumbnails(!showThumbnails)}
-                  className="flex items-center space-x-1 px-3 py-1.5 bg-slate-800/80 hover:bg-slate-700 rounded-lg text-slate-200"
+                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-slate-200 border transition-all ${
+                    showThumbnails ? 'bg-blue-600/20 border-blue-500/40 text-blue-300' : 'bg-slate-800/80 border-slate-700 hover:bg-slate-700'
+                  }`}
                 >
-                  <LayoutGrid className="w-4 h-4" />
+                  <LayoutGrid className="w-3.5 h-3.5" />
                   <span>Thumbnails</span>
                 </button>
                 <div className="flex items-center space-x-3">
@@ -689,28 +755,29 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
                 </div>
               </div>
 
-              {/* Viewer Container with Landscape & Overflow Handling */}
-              <div className="flex space-x-4 bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 min-h-[550px] max-h-[75vh] overflow-hidden">
+              {/* Studio Canvas Stage */}
+              <div className="flex space-x-4 bg-slate-950/80 p-3 sm:p-5 rounded-2xl border border-slate-800/80 h-[68vh] min-h-[500px] overflow-hidden">
                 {showThumbnails && thumbnails.length > 0 && (
-                  <div className="w-28 shrink-0 space-y-2 overflow-y-auto pr-2 border-r border-slate-800">
+                  <div className="w-32 shrink-0 space-y-2.5 overflow-y-auto pr-2 border-r border-slate-800/80">
                     {thumbnails.map((src, idx) => (
                       <button
                         key={idx}
                         onClick={() => handlePageSwitch(idx + 1)}
-                        className={`w-full p-1 rounded-lg border transition-all ${
-                          currentPage === idx + 1 ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 opacity-60 hover:opacity-100'
+                        className={`w-full p-1 rounded-xl border transition-all ${
+                          currentPage === idx + 1 ? 'border-blue-500 bg-blue-500/15 shadow-md shadow-blue-500/10' : 'border-slate-800 opacity-60 hover:opacity-100'
                         }`}
                       >
-                        <img src={src} alt={`Page ${idx + 1}`} className="w-full rounded" />
-                        <span className="text-[10px] text-slate-400 mt-1 block">p. {idx + 1}</span>
+                        <img src={src} alt={`Page ${idx + 1}`} className="w-full rounded-lg" />
+                        <span className="text-[10px] text-slate-400 mt-1 block font-mono text-center">p. {idx + 1}</span>
                       </button>
                     ))}
                   </div>
                 )}
 
-                <div className="flex-1 flex items-start justify-center overflow-auto p-2">
-                  <div className="relative inline-block shadow-2xl rounded-lg overflow-visible">
-                    <canvas ref={pdfCanvasRef} className="block" />
+                {/* Viewport Canvas Stage with Centering */}
+                <div className="flex-1 flex items-center justify-center overflow-auto p-4 bg-slate-950/40 rounded-xl">
+                  <div className="relative inline-block shadow-2xl rounded-lg overflow-visible my-auto">
+                    <canvas ref={pdfCanvasRef} className="block rounded-lg" />
                     <div ref={fabricCanvasContainerRef} className="absolute top-0 left-0">
                       <canvas id="fabric-overlay" />
                     </div>
@@ -718,11 +785,11 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
                 </div>
               </div>
 
-              {/* Action Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-800">
+              {/* Save & Email Action Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-800">
                 <button
                   onClick={handleSaveAnnotatedPDF}
-                  className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl text-xs transition-all shadow-lg shadow-emerald-600/20 flex items-center space-x-2"
+                  className="py-2.5 px-5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs transition-all shadow-lg shadow-emerald-600/20 flex items-center space-x-2"
                 >
                   <Save className="w-4 h-4" />
                   <span>Save Vector Annotations to {storageType.toUpperCase()}</span>
@@ -734,11 +801,11 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
                     placeholder="Recipient email address"
                     value={recipientEmail}
                     onChange={(e) => setRecipientEmail(e.target.value)}
-                    className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-blue-500 flex-1 sm:w-56"
+                    className="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-blue-500 flex-1 sm:w-60"
                   />
                   <button
                     onClick={handleSendEmail}
-                    className="py-2 px-4 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl text-xs transition-all flex items-center space-x-1 shrink-0"
+                    className="py-2 px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl text-xs transition-all flex items-center space-x-1.5 shrink-0"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Email PDF</span>
@@ -748,10 +815,10 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
 
             </div>
           ) : (
-            <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-12 text-center text-slate-500">
-              <File className="w-12 h-12 mx-auto mb-3 opacity-30 text-blue-500" />
-              <p className="text-sm font-medium text-slate-400">No Document Selected</p>
-              <p className="text-xs mt-1">Select or upload a PDF document to begin editing.</p>
+            <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-16 text-center text-slate-500 flex flex-col items-center justify-center flex-1 min-h-[400px]">
+              <File className="w-14 h-14 mb-3 opacity-20 text-blue-500" />
+              <p className="text-base font-semibold text-slate-300">No Document Selected</p>
+              <p className="text-xs text-slate-500 mt-1 max-w-sm">Select a document from your library or upload a new PDF to begin full-resolution annotating.</p>
             </div>
           )}
         </div>
