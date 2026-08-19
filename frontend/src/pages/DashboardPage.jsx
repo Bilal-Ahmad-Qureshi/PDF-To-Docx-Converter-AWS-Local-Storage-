@@ -38,7 +38,7 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [pdfDoc, setPdfDoc] = useState(null);
-  const [zoomScale, setZoomScale] = useState(1.2);
+  const [zoomScale, setZoomScale] = useState(1.0);
   const [thumbnails, setThumbnails] = useState([]);
   const [showThumbnails, setShowThumbnails] = useState(true);
 
@@ -613,14 +613,28 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
 
                 <div className="flex items-center space-x-3">
                   <div className="flex items-center space-x-1 border-r border-slate-800 pr-3">
-                    <button onClick={() => setZoomScale((z) => Math.max(0.5, z - 0.2))} className="p-1.5 text-slate-400 hover:text-white">
+                    <button 
+                      onClick={() => setZoomScale((z) => Math.max(0.4, Number((z - 0.1).toFixed(1))))} 
+                      className="p-1.5 text-slate-400 hover:text-white"
+                      title="Zoom Out (10%)"
+                    >
                       <ZoomOut className="w-4 h-4" />
                     </button>
-                    <span className="text-xs text-slate-300 font-mono font-bold">{Math.round(zoomScale * 100)}%</span>
-                    <button onClick={() => setZoomScale((z) => Math.min(2.0, z + 0.2))} className="p-1.5 text-slate-400 hover:text-white">
+                    <span className="text-xs text-slate-300 font-mono font-bold w-12 text-center">
+                      {Math.round(zoomScale * 100)}%
+                    </span>
+                    <button 
+                      onClick={() => setZoomScale((z) => Math.min(2.5, Number((z + 0.1).toFixed(1))))} 
+                      className="p-1.5 text-slate-400 hover:text-white"
+                      title="Zoom In (10%)"
+                    >
                       <ZoomIn className="w-4 h-4" />
                     </button>
-                    <button onClick={() => setZoomScale(1.2)} className="p-1.5 text-slate-400 hover:text-white">
+                    <button 
+                      onClick={() => setZoomScale(1.0)} 
+                      className="p-1.5 text-slate-400 hover:text-white"
+                      title="Reset Zoom (100%)"
+                    >
                       <RotateCcw className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -675,10 +689,10 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
                 </div>
               </div>
 
-              {/* Viewer & Fabric Canvas */}
-              <div className="flex space-x-4 bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 overflow-auto">
+              {/* Viewer Container with Landscape & Overflow Handling */}
+              <div className="flex space-x-4 bg-slate-950/60 p-4 rounded-xl border border-slate-800/80 min-h-[550px] max-h-[75vh] overflow-hidden">
                 {showThumbnails && thumbnails.length > 0 && (
-                  <div className="w-28 shrink-0 space-y-2 max-h-[500px] overflow-y-auto pr-2 border-r border-slate-800">
+                  <div className="w-28 shrink-0 space-y-2 overflow-y-auto pr-2 border-r border-slate-800">
                     {thumbnails.map((src, idx) => (
                       <button
                         key={idx}
@@ -694,9 +708,9 @@ export default function DashboardPage({ token, userEmail, onLogout, storageType,
                   </div>
                 )}
 
-                <div className="flex-1 flex justify-center overflow-auto">
-                  <div className="relative inline-block shadow-2xl rounded-lg overflow-hidden">
-                    <canvas ref={pdfCanvasRef} />
+                <div className="flex-1 flex items-start justify-center overflow-auto p-2">
+                  <div className="relative inline-block shadow-2xl rounded-lg overflow-visible">
+                    <canvas ref={pdfCanvasRef} className="block" />
                     <div ref={fabricCanvasContainerRef} className="absolute top-0 left-0">
                       <canvas id="fabric-overlay" />
                     </div>
