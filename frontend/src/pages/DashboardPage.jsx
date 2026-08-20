@@ -31,7 +31,8 @@ import {
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
 
-const API_BASE = 'http://localhost:5000/api';
+// Live Render Backend API
+const API_BASE = 'https://pdf-architect-api-24012-pk.onrender.com/api';
 
 export default function DashboardPage({ token, userEmail, onLogout, storageType, onToggleStorage }) {
   const [userFiles, setUserFiles] = useState([]);

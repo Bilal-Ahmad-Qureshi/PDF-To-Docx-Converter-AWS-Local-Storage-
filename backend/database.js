@@ -1,15 +1,23 @@
 const { Pool } = require('pg');
 require('dotenv').config();
 
-const pool = new Pool({
-  host: process.env.PGHOST || 'localhost',
-  port: process.env.PGPORT || 5432,
-  user: process.env.PGUSER || 'postgres',
-  password: process.env.PGPASSWORD || 'postgres',
-  database: process.env.PGDATABASE || 'pdf_annotator_db',
-});
+// Support both DATABASE_URL (Neon/Render) and individual PG credentials (Local)
+const pool = process.env.DATABASE_URL
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: {
+        rejectUnauthorized: false,
+      },
+    })
+  : new Pool({
+      host: process.env.PGHOST || 'localhost',
+      port: process.env.PGPORT || 5432,
+      user: process.env.PGUSER || 'postgres',
+      password: process.env.PGPASSWORD || 'postgres',
+      database: process.env.PGDATABASE || 'pdf_annotator_db',
+    });
 
-// Initialize database tables
+// Initialize database tables safely
 const initDb = async () => {
   try {
     // Create Users Table
@@ -35,9 +43,9 @@ const initDb = async () => {
       );
     `);
 
-    console.log('PostgreSQL Tables Initialized Successfully');
+    console.log('✅ PostgreSQL Tables Initialized / Verified Successfully');
   } catch (err) {
-    console.error('Error initializing PostgreSQL tables:', err);
+    console.error('Error initializing PostgreSQL tables:', err.message);
   }
 };
 

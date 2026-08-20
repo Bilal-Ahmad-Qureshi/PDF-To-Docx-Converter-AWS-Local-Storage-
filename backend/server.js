@@ -98,7 +98,12 @@ async function saveFile(fileBuffer, fileName, storageType) {
     const dir = path.dirname(filePath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(filePath, fileBuffer);
-    return `http://localhost:${process.env.PORT || 5000}/uploads/${fileName}`;
+
+    // Auto-detect Render live domain or fallback to localhost
+    const hostBase =
+      process.env.RENDER_EXTERNAL_URL ||
+      `http://localhost:${process.env.PORT || 5000}`;
+    return `${hostBase}/uploads/${fileName}`;
   }
 }
 
@@ -228,7 +233,6 @@ app.delete("/api/files/:id", authenticateToken, async (req, res) => {
   try {
     const fileId = req.params.id;
 
-    // Check if file belongs to logged in user
     const checkResult = await pool.query(
       "SELECT * FROM files WHERE id = $1 AND user_id = $2",
       [fileId, req.user.id],
@@ -242,10 +246,7 @@ app.delete("/api/files/:id", authenticateToken, async (req, res) => {
 
     const file = checkResult.rows[0];
 
-    // Attempt physical cleanup (won't crash or block if already deleted from S3)
     await deletePhysicalFile(file.file_name, file.storage_type);
-
-    // Always delete the database entry cleanly
     await pool.query("DELETE FROM files WHERE id = $1", [fileId]);
 
     res.json({
@@ -308,7 +309,6 @@ app.post("/api/files/save-annotated", authenticateToken, async (req, res) => {
     const sourceStorage =
       fileDbCheck.rows[0]?.storage_type || currentStorageType;
 
-    // Fetch original base PDF bytes from inputs/
     const pdfBytes = await getFileBuffer(originalFileName, sourceStorage);
     const pdfDoc = await PDFDocument.load(pdfBytes);
     const pages = pdfDoc.getPages();
@@ -335,7 +335,6 @@ app.post("/api/files/save-annotated", authenticateToken, async (req, res) => {
 
     const modifiedPdfBytes = await pdfDoc.save();
 
-    // Strip inputs/ or outputs/ prefix to avoid nested directories
     const cleanOriginalName = path.basename(originalFileName);
     const newFileName = `outputs/edited-${Date.now()}-${cleanOriginalName}`;
     const fileUrl = await saveFile(

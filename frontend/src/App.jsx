@@ -5,7 +5,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
 
-const API_BASE = 'http://localhost:5000/api';
+const API_BASE = 'https://pdf-architect-api-24012-pk.onrender.com/api';
 
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem('token') || '');

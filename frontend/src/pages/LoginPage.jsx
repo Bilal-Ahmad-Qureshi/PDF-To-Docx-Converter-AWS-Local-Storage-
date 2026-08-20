@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Lock, Mail, FileText, ArrowRight, CheckCircle2 } from 'lucide-react';
 
-const API_BASE = 'http://localhost:5000/api';
+// Live Render Backend API
+const API_BASE = 'https://pdf-architect-api-24012-pk.onrender.com/api';
 
 export default function LoginPage({ onLogin }) {
   const [email, setEmail] = useState('');
